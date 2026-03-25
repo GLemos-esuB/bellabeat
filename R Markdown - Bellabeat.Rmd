@@ -1,0 +1,337 @@
+---
+title: "Estudo de Caso - Bellabeat"
+author: "Gabriel Lemos"
+date: "2026-02-09"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# 1 - Introdução
+
+O objetivo deste relatório é analisar dados de uso de dispositivos inteligentes de saúde (FitBit) para identificar tendências de comportamento dos usuários. O foco principal é entender a relação entre atividade física, queima calórica e qualidade do sono.
+
+# 2 - Preparação dos Dados
+
+Os dados foram limpos e tratados, incluindo a conversão de formatos de data, remoção de duplicatas e a criação de categorias baseadas no nível de atividade.
+
+##  Carregando pacotes necessários
+
+```{r}
+library(tidyverse)
+library(skimr)
+library(scales)
+```
+
+##  Carregando ".csv"
+
+```{r}
+activity <- read.csv("dailyActivity_merged.csv")
+calories <- read.csv("hourlyCalories_merged.csv")
+intensities <- read.csv("hourlyIntensities_merged.csv")
+steps<- read.csv("hourlySteps_merged.csv")
+sleep <- read.csv("sleepDay_merged.csv")
+weight<- read.csv("weightLogInfo_merged.csv")
+```
+
+##  Explorando Arquivos
+
+```{r}
+
+
+View(activity)
+str(activity)
+
+View(calories)
+str(calories)
+
+View(intensities)
+str(intensities)
+
+View(steps)
+str(steps)
+
+View(sleep)
+str(sleep)
+
+View(weight)
+str(weight)
+```
+
+##  Verificando quantos "Id's" únicos existem
+
+```{r}
+n_unique(activity$Id)
+n_unique(calories$Id)
+n_unique(intensities$Id)
+n_unique(sleep$Id)
+n_unique(steps$Id)
+n_unique(weight$Id)
+```
+
+##  Verificando Id's duplicados
+
+```{r}
+sum(duplicated(activity))
+sum(duplicated(calories))
+sum(duplicated(intensities))
+sum(duplicated(sleep))
+sum(duplicated(steps))
+sum(duplicated(weight))
+```
+
+##  Removendo tabelas que possuem Id's únicos insuficientes
+
+"sleep" que posuia 24 Id's únicos foi mantido apenas para estudo, normalmente seria excluído
+
+```{r}
+# Possui apenas 8 Id's únicos
+rm(weight)
+```
+
+##  Removendo valores duplicados revelados pelo "sum"
+
+```{r}
+sleep <- sleep %>% 
+  distinct() %>% 
+  drop_na()
+```
+
+## Padroniação de Datas
+
+```{r}
+activity <- activity %>% 
+  mutate(ActivityDate = mdy(ActivityDate))
+
+calories <- calories %>% 
+  mutate(ActivityHour = mdy_hms(ActivityHour)) %>% 
+  mutate(
+    Date = as_date(ActivityHour),
+    Time = format(ActivityHour, "%H:%M:%S")
+  )
+
+intensities <- intensities %>% 
+  mutate(ActivityHour = mdy_hms(ActivityHour)) %>% 
+  mutate(
+    Date = as_date(ActivityHour),
+    Time = format(ActivityHour, "%H:%M:%S")
+  )
+
+sleep <- sleep %>% 
+  mutate(SleepDay = mdy_hms(SleepDay)) %>% 
+  mutate(
+    Date = as_date(SleepDay),
+    Time = format(SleepDay, "%H:%M:%S")
+  )
+
+steps <- steps %>% 
+  mutate(ActivityHour = mdy_hms(ActivityHour)) %>% 
+  mutate(
+    Date = as_date(ActivityHour),
+    Time = format(ActivityHour, "%H:%M:%S")
+  )
+```
+
+## Unindo Datasets (Activity + Sleep)
+
+```{r}
+activity_sleep_merged <- activity %>% 
+  left_join(sleep, by = c("Id" = "Id", "ActivityDate" = "Date"))
+```
+
+## Criando categorias baseado na quantidade de passos
+
+Estudo utilizado como base para obter valores médios da análise.
+[link](https://pmc.ncbi.nlm.nih.gov/articles/PMC3197470/#:~:text=%C3%8Dndice%20Graduado%20de%20Passos%20para,('muito%20ativo').)
+
+```{r}
+activity_sleep_merged <- activity_sleep_merged %>%
+  mutate(UserType = case_when(
+    TotalSteps < 5000 ~ "Sedentário",
+    TotalSteps >= 5000 & TotalSteps < 7500 ~ "Pouco Ativo",
+    TotalSteps >= 7500 & TotalSteps < 10000 ~ "Moderadamente Ativo",
+    TotalSteps >= 10000 & TotalSteps < 12500 ~ "Ativo",
+    TotalSteps >= 12500 ~ "Muito Ativo")
+    )
+```
+
+## Criando tabelas para futuras visualizações
+
+```{r}
+# Criando a tabela de frequências (%)
+
+activity_summary <- activity_sleep_merged %>%
+  group_by(UserType) %>%
+  summarise(count = n()) %>%
+  mutate(percent = count / sum(count))
+
+#Criando a tabela de média de intensidade
+
+intensities_avg <- intensities %>% 
+  group_by(Time) %>% 
+  summarise(AvgIntensity = mean(TotalIntensity))
+
+#Criando a tabela média de atividades por hora
+
+intensities_avg <- intensities_avg %>% 
+  mutate(Time = hms(Time)) %>% 
+  mutate(Time = hour(Time))
+
+#Criando a tabela de eficiência do sono
+
+sleep_efficiency <- activity_sleep_merged %>% 
+  mutate(Efficiency = (TotalMinutesAsleep / TotalTimeInBed)*100)
+
+#Criando tabela com dias da semana
+
+days_steps_sleep <- activity_sleep_merged %>% 
+  mutate(weekday = wday(ActivityDate, label = TRUE, abbr = FALSE)) %>% 
+  mutate(weekday = factor(weekday,
+                          levels = c("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")))
+
+#Criando tabela de  média de passos por dia
+
+summary_days <- days_steps_sleep %>% 
+  group_by(weekday) %>% 
+  summarise(
+    steps_mean = mean(TotalSteps),
+    sleep_mean = mean(TotalMinutesAsleep, na.rm = TRUE)
+    )
+```
+
+# Ajustando hierarquias para as futuras visualizações
+
+```{r}
+activity_sleep_merged$UserType <- factor(
+  activity_sleep_merged$UserType, 
+  levels = c("Sedentário", "Pouco Ativo", "Moderadamente Ativo", "Ativo", "Muito Ativo")
+  )
+
+activity_summary$UserType <- factor(
+  activity_summary$UserType, 
+  levels = c("Sedentário", "Pouco Ativo", "Moderadamente Ativo", "Ativo", "Muito Ativo")
+)
+
+sleep_efficiency$UserType <- factor(
+  sleep_efficiency$UserType, 
+  levels = c("Sedentário", "Pouco Ativo", "Moderadamente Ativo", "Ativo", "Muito Ativo")
+  )
+```
+
+
+# 3. Distribuição dos Usuários
+
+Abaixo, vemos como os usuários estão distribuídos em relação ao volume de passos diários.
+
+```{r}
+ggplot(activity_summary, aes(x = UserType, y = count, fill = UserType)) +
+  geom_bar(stat = "identity") +
+  geom_text(aes(label = percent(percent)), vjust = -0.5, size = 4) +
+  labs(title = "Distribuição dos Níveis de Atividade", x = "Nível de Atividade", y = "Total de Registros") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+**Insight:** Uma grande parcela dos usuários ainda se encontra nas categorias "Sedentário" ou "Pouco Ativo", indicando uma oportunidade de marketing para incentivar metas de movimento.
+
+# 4- Análise de Eficiência Metabólica por Perfil de Usuário
+
+Correlação entre volume de passos diários e gasto calórico total segmentado por nível de atividade.
+
+```{r}
+ggplot(activity_sleep_merged, aes(x = TotalSteps, y = Calories, color = UserType))+
+  geom_point(alpha = 0.5)+
+  geom_smooth(method = "lm", color = "black")+
+  facet_wrap(~UserType, scales = "free_x")+
+  labs(title = "Esforço Físico x Queima Calórica",
+       x = "Total de Passos",
+       y = "Calorias Queimadas",)+
+  theme_minimal()+
+  theme(legend.position = "none")
+```
+
+**Insight:** Observa-se que usuários "Sedentários" apresentam um gasto calórico significativa mesmo com poucos passos, refletindo o gasto metabólico basal. Já os usuários "Muito Ativos" apresentam uma dispersão mais alta, sugerindo que, além dos passos, a intensidade do exercício ou outras atividades não medidas (como musculação) podem estar influenciando o pico de calorias queimadas.
+
+# 5 - Relação Passos vs. Sono
+
+Investigamos se usuários que caminham mais tendem a dormir mais ou menos.
+
+```{r}
+ggplot(data = activity_sleep_merged, mapping = aes(x=TotalSteps, y=TotalMinutesAsleep))+
+  geom_point(alpha = 0.5, aes(color = UserType))+
+  geom_smooth(color = "black")+
+  geom_hline(yintercept = 420, color = "red", linetype = "dotted", size = 1)+
+  annotate("text", x = 19000, y = 450, label = "Meta: 7h", color = "red")+
+  scale_x_continuous(limits = c(0, 20000), labels = label_number(big.mark = "."))+
+  labs(title = "Quantidade de Passos x Minutos de Sono",
+       x = "Total de Passos",
+       y = "Minutos Dormidos",
+       color = "Perfil do Usuário")+
+  theme_minimal()
+```
+
+**Insight:** Para os "Muito Ativos" é observado uma queda e grande variação nos minutos dormido, indicando que exercícios em excesso são prejudiciais ao sono.
+
+**Obs:** Como base foram usados estudos da APS (Associação Portuguesa de Sono) que diz que adultos saudáveis devem dormir de 7 à 9 horas por dia. Ou seja, a linha "Meta" foi traçada no valor mínimo. [link](https://apsono.com/pt/noticias/noticias-do-sono/24-noticias/noticias-do-sono/387-dormir-muito-ou-dormir-bem#:~:text=Adultos%20saud%C3%A1veis%20dever%C3%A3o%20dormir%207%2D9%20horas%20por%20dia.)
+
+# 6 - Intensidade por Hora
+
+Entender em quais horários os usuários são mais ativos ajuda a definir o melhor momento para notificações push.
+
+```{r}
+ggplot(data = intensities_avg, aes(x = Time, y = AvgIntensity)) +
+  geom_line(color = "lightblue", size = 1) +
+  geom_point(color = "blue", size = 2) +
+  scale_x_continuous(breaks = seq(0, 23, by = 2)) +
+  labs(title = "Intensidade Média por Hora", x = "Hora do Dia (0-23h)", y = "Intensidade") +
+  theme_minimal()
+```
+
+# 7 - Qualidade do Sono
+
+Calculamos a eficiência do sono para verificar se usuários ativos dormem melhor.
+
+```{r}
+ggplot(data = sleep_efficiency, aes(x = UserType, y = Efficiency, fill = UserType)) +
+  geom_boxplot(outlier.color = "red", outlier.shape = 1) +
+  labs(title = "Eficiência do Sono por Perfil", subtitle = "Eficiência = (Dormido / Na Cama) * 100", y = "Eficiência (%)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+**Insight:** A menor variação e maior eficiência é observada no grupo "Moderadamente Ativo" indicando que a faixa ideal de passos seja entre 7.500 e 10.000 passos.
+
+# 8 - Padrão Semanal
+
+Por fim, analisamos se existe diferença de comportamento dependendo do dia da semana.
+
+```{r}
+ggplot(summary_days, aes(x = weekday, y = steps_mean, fill = weekday)) +
+  geom_col() +
+  geom_hline(yintercept = 7500, linetype = "dashed") +
+  labs(title = "Atividade Média por Dia", x = "", y = "Passos") +
+  theme_minimal() +
+  theme(legend.position = "none", axis.text.x = element_text(angle = 45, hjust = 1))
+```
+```{r}
+ggplot(summary_days, aes(x = weekday, y = sleep_mean, fill = weekday)) +
+  geom_col() +
+  geom_hline(yintercept = 420)+
+  labs(title = "Sono por Dia", x = "", y = "Média de Minutos") +
+  theme_minimal() +
+  theme(legend.position = "none", axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+**Insight:** O engajamento dos usuários atinge seu ápice na terça-feira, decaindo gradualmente até o domingo. Curiosamente, o tempo de sono apresenta uma relação inversa, sendo mais longo nos finais de semana. Isso sugere que o público-alvo prioriza obrigações de movimento durante a semana, mas negligencia o descanso necessário, utilizando o sábado e domingo como dias de compensação.
+
+# 9 - Conclusão e Recomendações
+
+**1. Engajamento:** Incentivar usuários "Sedentários" a atingirem a marca de 7.500 passos através de gamificação e compartilhamento nas redes sociais.
+
+**2. Notificações:** O pico de intensidade ocorre entre 17h e 19h. Enviar lembretes às 16:30 pode maximizar o treino vespertino.
+
+**3. Qualidade de Vida:** O sono é mais estável em usuários ativos. Campanhas podem focar na melhora do sono como benefício colateral do exercício.
+
+**4. Descanço Necessário:** Envio de notificações push para individuos que concluiram 10.000 passos diarios os parabenizando e recomendando descanso.
